@@ -1,6 +1,6 @@
 {
   "name": "@revenuecat/firestore-revenuecat-purchases",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Firebase function kit for RevenueCat: syncs purchases and entitlements to Cloud Firestore and Firebase Auth custom claims. Replaces the RevenueCat Firebase Extension.",
   "license": "Apache-2.0",
   "author": "RevenueCat",
