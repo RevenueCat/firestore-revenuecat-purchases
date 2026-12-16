@@ -119,27 +119,41 @@ const applyCustomerUpdates = async ({
   });
 };
 
+/**
+ * Active entitlements mapped to when they expire, in epoch millis, or null for
+ * an entitlement that never expires. The expiry is published per entitlement so
+ * a client can tell that one lapsed entitlement has not invalidated the others.
+ */
 const getActiveEntitlements = ({
   customerPayload,
 }: {
   customerPayload: CustomerInfo;
-}): string[] => {
-  return Object.keys(customerPayload.entitlements).filter((entitlementID) => {
-    const expiresDate =
-      customerPayload.entitlements[entitlementID].expires_date;
-    return expiresDate === null || new Date(expiresDate) >= new Date();
-  });
+}): Record<string, number | null> => {
+  const nowMs = Date.now();
+  const active: Record<string, number | null> = {};
+
+  for (const [entitlementID, { expires_date }] of Object.entries(
+    customerPayload.entitlements
+  )) {
+    const expiresAtMs =
+      expires_date === null ? null : new Date(expires_date).getTime();
+    if (expiresAtMs === null || expiresAtMs >= nowMs) {
+      active[entitlementID] = expiresAtMs;
+    }
+  }
+
+  return active;
 };
 
 const setCustomClaims = async ({
   auth,
   userId,
-  entitlements,
+  activeEntitlements,
   eventTimestampMs,
 }: {
   auth: Auth;
   userId: string;
-  entitlements: string[];
+  activeEntitlements: Record<string, number | null>;
   eventTimestampMs: number | undefined;
 }) => {
   try {
@@ -155,7 +169,8 @@ const setCustomClaims = async ({
 
     await auth.setCustomUserClaims(userId, {
       ...(customClaims ? customClaims : {}),
-      revenueCatEntitlements: entitlements,
+      revenueCatEntitlements: Object.keys(activeEntitlements),
+      revenueCatEntitlementsExpiresAtMs: activeEntitlements,
       ...(eventTimestampMs === undefined
         ? {}
         : { [CLAIMS_EVENT_TIMESTAMP_FIELD]: eventTimestampMs }),
@@ -251,7 +266,7 @@ export const handler = onRequest(
             setCustomClaims({
               auth,
               userId: update.userId,
-              entitlements: getActiveEntitlements({
+              activeEntitlements: getActiveEntitlements({
                 customerPayload: update.customerPayload,
               }),
               eventTimestampMs,

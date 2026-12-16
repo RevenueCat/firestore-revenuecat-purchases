@@ -1,3 +1,7 @@
+## 1.0.1
+
+- Added a `revenueCatEntitlementsExpiresAtMs` custom claim mapping each entitlement in `revenueCatEntitlements` to its expiry in epoch milliseconds, or `null` when that entitlement never expires. Custom claims are only rewritten when RevenueCat sends an event, so clients can use each entitlement's expiry to tell whether the cached list is still current.
+
 ## 1.0.0
 
 First release of the Firebase function kit, replacing the RevenueCat Firebase Extension 0.2.0.
