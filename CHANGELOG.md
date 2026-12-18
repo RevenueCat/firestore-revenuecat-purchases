@@ -1,3 +1,8 @@
+## Version 0.2.2
+
+- Added a `revenueCatEntitlementsExpiresAtMs` custom claim mapping each entitlement in `revenueCatEntitlements` to its expiry in epoch milliseconds, or `null` when that entitlement never expires. Custom claims are only rewritten when RevenueCat sends an event, so clients can use each entitlement's expiry to tell whether the cached list is still current.
+- Fixed the entitlement check in the post install instructions, which read a `activeEntitlements` claim this extension has never set.
+
 ## Version 0.2.1
 
 - Updated the `proxy-addr` dependency to 2.0.8, which fixes CVE-2026-90711.

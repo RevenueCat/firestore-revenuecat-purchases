@@ -28,7 +28,7 @@ const CUSTOMERS_COLLECTION = process.env.REVENUECAT_CUSTOMERS_COLLECTION as
 const SET_CUSTOM_CLAIMS = process.env.SET_CUSTOM_CLAIMS as
   | "ENABLED"
   | "DISABLED";
-const EXTENSION_VERSION = process.env.EXTENSION_VERSION || "0.2.1";
+const EXTENSION_VERSION = process.env.EXTENSION_VERSION || "0.2.2";
 
 const LAST_EVENT_TIMESTAMP_FIELD = "rc_last_event_timestamp_ms";
 const CLAIMS_EVENT_TIMESTAMP_FIELD = "revenueCatEventTimestampMs";
@@ -132,27 +132,48 @@ const applyCustomerUpdates = async ({
   });
 };
 
-const getActiveEntitlements = ({
-  customerPayload,
-}: {
-  customerPayload: CustomerInfo;
-}): string[] => {
-  return Object.keys(customerPayload.entitlements).filter((entitlementID) => {
-    const expiresDate =
-      customerPayload.entitlements[entitlementID].expires_date;
-    return expiresDate === null || moment.utc(expiresDate) >= moment.utc();
-  });
+interface EntitlementClaims {
+  revenueCatEntitlements: string[];
+  revenueCatEntitlementsExpiresAtMs: Record<string, number | null>;
+}
+
+/**
+ * The entitlement claims for a customer: the active entitlements, and when each
+ * one expires in epoch millis, or null for one that never expires. The expiry is
+ * per entitlement so a client can tell that one lapsed entitlement has not
+ * invalidated the others.
+ */
+const entitlementClaims = (
+  customerPayload: CustomerInfo
+): EntitlementClaims => {
+  const nowMs = moment.utc().valueOf();
+  const expiresAtMsById: Record<string, number | null> = {};
+
+  for (const [entitlementID, { expires_date }] of Object.entries(
+    customerPayload.entitlements
+  )) {
+    const expiresAtMs =
+      expires_date === null ? null : moment.utc(expires_date).valueOf();
+    if (expiresAtMs === null || expiresAtMs >= nowMs) {
+      expiresAtMsById[entitlementID] = expiresAtMs;
+    }
+  }
+
+  return {
+    revenueCatEntitlements: Object.keys(expiresAtMsById),
+    revenueCatEntitlementsExpiresAtMs: expiresAtMsById,
+  };
 };
 
 const setCustomClaims = async ({
   auth,
   userId,
-  entitlements,
+  claims,
   eventTimestampMs,
 }: {
   auth: Auth;
   userId: string;
-  entitlements: string[];
+  claims: EntitlementClaims;
   eventTimestampMs: number | undefined;
 }) => {
   try {
@@ -168,7 +189,7 @@ const setCustomClaims = async ({
 
     await admin.auth().setCustomUserClaims(userId, {
       ...(customClaims ? customClaims : {}),
-      revenueCatEntitlements: entitlements,
+      ...claims,
       ...(eventTimestampMs === undefined
         ? {}
         : { [CLAIMS_EVENT_TIMESTAMP_FIELD]: eventTimestampMs }),
@@ -251,9 +272,7 @@ export const handler = functions.https.onRequest(async (request, response) => {
           setCustomClaims({
             auth,
             userId: update.userId,
-            entitlements: getActiveEntitlements({
-              customerPayload: update.customerPayload,
-            }),
+            claims: entitlementClaims(update.customerPayload),
             eventTimestampMs,
           })
         )

@@ -103,8 +103,21 @@ The function is public: RevenueCat calls it directly. Every request must carry a
 const user = firebase.auth().currentUser;
 await user.getIdToken(true);
 const { claims } = await user.getIdTokenResult();
-const hasPremium = claims.revenueCatEntitlements?.includes("premium");
+// Maps each active entitlement to its expiry in epoch milliseconds, or null
+// when it never expires. Check the entitlement you care about, so one lapsed
+// entitlement does not switch off the others.
+const premiumExpiresAtMs = claims.revenueCatEntitlementsExpiresAtMs?.premium;
+const hasPremium =
+  premiumExpiresAtMs !== undefined &&
+  (premiumExpiresAtMs === null || premiumExpiresAtMs > Date.now());
 ```
+
+The kit sets two claims:
+
+- `revenueCatEntitlements`, the entitlement identifiers that were active when the last event was processed
+- `revenueCatEntitlementsExpiresAtMs`, a map from each of those identifiers to its expiry in epoch milliseconds, or `null` when it never expires
+
+**Custom claims are a cache, not a source of truth.** They're only rewritten when RevenueCat sends an event, so they don't expire on their own: once a subscription lapses, the claim keeps listing that entitlement until another event for that customer arrives. Use each entitlement's expiry to decide whether it still applies, and check the customer document or the RevenueCat API when a decision has to be exact. Firebase limits all of a user's custom claims to 1000 bytes together, so a customer with many entitlements, or entitlements with long identifiers, can run out of room.
 
 ### React to events
 
