@@ -119,18 +119,22 @@ const applyCustomerUpdates = async ({
   });
 };
 
+interface EntitlementClaims {
+  revenueCatEntitlements: string[];
+  revenueCatEntitlementsExpiresAtMs: Record<string, number | null>;
+}
+
 /**
- * Active entitlements mapped to when they expire, in epoch millis, or null for
- * an entitlement that never expires. The expiry is published per entitlement so
- * a client can tell that one lapsed entitlement has not invalidated the others.
+ * The entitlement claims for a customer: the active entitlements, and when each
+ * one expires in epoch millis, or null for one that never expires. The expiry is
+ * per entitlement so a client can tell that one lapsed entitlement has not
+ * invalidated the others.
  */
-const getActiveEntitlements = ({
-  customerPayload,
-}: {
-  customerPayload: CustomerInfo;
-}): Record<string, number | null> => {
+const entitlementClaims = (
+  customerPayload: CustomerInfo
+): EntitlementClaims => {
   const nowMs = Date.now();
-  const active: Record<string, number | null> = {};
+  const expiresAtMsById: Record<string, number | null> = {};
 
   for (const [entitlementID, { expires_date }] of Object.entries(
     customerPayload.entitlements
@@ -138,22 +142,25 @@ const getActiveEntitlements = ({
     const expiresAtMs =
       expires_date === null ? null : new Date(expires_date).getTime();
     if (expiresAtMs === null || expiresAtMs >= nowMs) {
-      active[entitlementID] = expiresAtMs;
+      expiresAtMsById[entitlementID] = expiresAtMs;
     }
   }
 
-  return active;
+  return {
+    revenueCatEntitlements: Object.keys(expiresAtMsById),
+    revenueCatEntitlementsExpiresAtMs: expiresAtMsById,
+  };
 };
 
 const setCustomClaims = async ({
   auth,
   userId,
-  activeEntitlements,
+  claims,
   eventTimestampMs,
 }: {
   auth: Auth;
   userId: string;
-  activeEntitlements: Record<string, number | null>;
+  claims: EntitlementClaims;
   eventTimestampMs: number | undefined;
 }) => {
   try {
@@ -169,8 +176,7 @@ const setCustomClaims = async ({
 
     await auth.setCustomUserClaims(userId, {
       ...(customClaims ? customClaims : {}),
-      revenueCatEntitlements: Object.keys(activeEntitlements),
-      revenueCatEntitlementsExpiresAtMs: activeEntitlements,
+      ...claims,
       ...(eventTimestampMs === undefined
         ? {}
         : { [CLAIMS_EVENT_TIMESTAMP_FIELD]: eventTimestampMs }),
@@ -266,9 +272,7 @@ export const handler = onRequest(
             setCustomClaims({
               auth,
               userId: update.userId,
-              activeEntitlements: getActiveEntitlements({
-                customerPayload: update.customerPayload,
-              }),
+              claims: entitlementClaims(update.customerPayload),
               eventTimestampMs,
             })
           )
